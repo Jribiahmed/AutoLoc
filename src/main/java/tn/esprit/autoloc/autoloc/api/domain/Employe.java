@@ -29,7 +29,7 @@ public class Employe {
     private RoleEmploye role;
 
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "id_agence", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = true)
+    @JoinColumn(name = "id_agence", nullable = true)
     private Agence agence;
 }
