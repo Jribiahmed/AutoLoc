@@ -1,91 +1,71 @@
 package tn.esprit.autoloc.autoloc.api.service;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
-import tn.esprit.autoloc.autoloc.api.domain.Vehicule;
-import tn.esprit.autoloc.autoloc.api.repository.AgenceRepository;
-import tn.esprit.autoloc.autoloc.api.repository.VehiculeRepository;
-import tn.esprit.autoloc.autoloc.api.service.validation.VehiculeValidator;
-
+import tn.esprit.autoloc.autoloc.api.domain.*;
+import tn.esprit.autoloc.autoloc.api.repository.*;
+import tn.esprit.autoloc.autoloc.api.mapper.VehiculeMapper;
+import tn.esprit.autoloc.autoloc.api.web.dto.*;
 import java.util.List;
 
 @Service
+@Validated
 @RequiredArgsConstructor
 @Transactional
 public class VehiculeService {
-
     private final VehiculeRepository repository;
+    private final VehiculeMapper mapper;
     private final AgenceRepository agenceRepository;
-    private final VehiculeValidator validator;
+    private final tn.esprit.autoloc.autoloc.api.service.validation.VehiculeValidator validator;
 
-    @Transactional(readOnly = true)
-    public List<Vehicule> lister() {
-        return repository.findAll();
+    @Transactional(readOnly=true)
+    public List<VehiculeResponse> lister() {
+        return repository.findAll().stream().map(mapper::toResponse).toList();
     }
 
-    @Transactional(readOnly = true)
-    public Vehicule consulter(Long id) {
-        return repository.findById(id).orElseThrow(() ->
-                new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Véhicule introuvable : " + id
-                ));
+    @Transactional(readOnly=true)
+    public VehiculeResponse consulter(Long id) { return mapper.toResponse(trouver(id)); }
+
+    public VehiculeResponse ajouter(@Valid VehiculeRequest request) {
+        Vehicule entity = mapper.toEntity(request);
+        associer(entity, request);
+        return mapper.toResponse(repository.saveAndFlush(entity));
     }
 
-    public Vehicule ajouter(Vehicule vehicule) {
-        validerTarif(vehicule);
-        vehicule.setIdVehicule(null);
-        rattacherAgence(vehicule);
-        return repository.save(vehicule);
-    }
-
-    public Vehicule modifier(Long id, Vehicule donnees) {
-        Vehicule existant = consulter(id);
-        validerTarif(donnees);
-
-        if (donnees.getAgence() != null) {
-            rattacherAgence(donnees);
-            existant.setAgence(donnees.getAgence());
-        }
-
-        existant.setImmatriculation(donnees.getImmatriculation());
-        existant.setMarque(donnees.getMarque());
-        existant.setModele(donnees.getModele());
-        existant.setCategorie(donnees.getCategorie());
-        existant.setTarifJournalier(donnees.getTarifJournalier());
-        existant.setStatut(donnees.getStatut());
-
-        return repository.save(existant);
+    public VehiculeResponse modifier(Long id, @Valid VehiculeRequest request) {
+        Vehicule entity = trouver(id);
+        mapper.update(request, entity);
+        associer(entity, request);
+        repository.flush();
+        return mapper.toResponse(entity);
     }
 
     public void supprimer(Long id) {
-        repository.delete(consulter(id));
+        Vehicule entity = trouver(id);
+        if (!entity.getEquipements().isEmpty() || !entity.getMaintenances().isEmpty()) conflitSuppression();
+        repository.delete(entity);
+        repository.flush();
     }
 
-    private void validerTarif(Vehicule vehicule) {
-        try {
-            validator.valider(vehicule);
-        } catch (IllegalArgumentException ex) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, ex.getMessage(), ex
-            );
-        }
+    private Vehicule trouver(Long id) {
+        return repository.findById(id).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Vehicule introuvable : " + id));
     }
 
-    private void rattacherAgence(Vehicule vehicule) {
-        if (vehicule.getAgence() == null
-                || vehicule.getAgence().getIdAgence() == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "Une agence est obligatoire"
-            );
-        }
+    private void associer(Vehicule entity, VehiculeRequest request) {
+        entity.setAgence(request.getIdAgence() == null ? null : agenceRepository.findById(request.getIdAgence())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Agence introuvable")));
+        try { validator.valider(entity); }
+        catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex); }
+    }
 
-        Long idAgence = vehicule.getAgence().getIdAgence();
-        vehicule.setAgence(agenceRepository.findById(idAgence).orElseThrow(() ->
-                new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Agence introuvable : " + idAgence
-                )));
+    private void conflitSuppression() {
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Retirez ou reaffectez les associations avant la suppression");
     }
 }
