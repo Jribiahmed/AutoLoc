@@ -4,6 +4,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import tn.esprit.autoloc.autoloc.api.domain.CategorieVehicule;
 import tn.esprit.autoloc.autoloc.api.domain.StatutVehicule;
 import tn.esprit.autoloc.autoloc.api.domain.Vehicule;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -66,4 +68,27 @@ public interface VehiculeRepository
 
     // 18. Tous les vehicules par tarif decroissant
     List<Vehicule> findAllByOrderByTarifJournalierDesc();
+
+    // Exercice 1 : vehicules appartenant a une agence
+    @Query("""
+        SELECT v
+        FROM Vehicule v
+        WHERE v.agence.idAgence = :idAgence
+        ORDER BY v.idVehicule
+        """)
+    List<Vehicule> getVehiculesByAgence(
+            @Param("idAgence") Long idAgence
+    );
+
+
+    // Exercice 3 : nombre de vehicules par agence
+    @Query("""
+        SELECT a.idAgence, a.nom, COUNT(v.idVehicule)
+        FROM Agence a
+        LEFT JOIN a.vehicules v
+        GROUP BY a.idAgence, a.nom
+        ORDER BY a.idAgence
+        """)
+    List<Object[]> countVehiculesByAgence();
+
 }
